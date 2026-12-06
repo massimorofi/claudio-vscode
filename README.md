@@ -21,6 +21,9 @@ this is a third surface alongside the web SPA, not a fork of it.
 - **Approval gate** — the run pauses until you approve or deny; nothing destructive
   slips through.
 - **Add selection as context** — send the current editor selection into the chat.
+- **Multi-agent** — configure several Claudio backend agents (name / address /
+  API key) like the web UI does, switch the active one from the Config tab and
+  see which engine it runs (`ADK`, `Claude Code`, `Opencode`, …).
 - **Session control** — new / clear / compact sessions, cancel a running run.
 - **Config tab** — edit LLM, Agent, MCP and Self-Improvement settings with
   validation, LLM connectivity test, history and one-click restore.
@@ -94,6 +97,17 @@ agent but keeps **only the selected agent connected**; changing
 the new one. The connected agent's status response also reports which
 engine it runs — `ADK`, `Claude Code`, `Opencode`, or any future value —
 and the extension exposes that engine identifier unchanged.
+
+**Switching agents from the Config tab.** The **Config** tab shows an
+**Agents** panel listing every configured agent, with the active one
+marked. Clicking another agent writes `claudio.selectedAgent` into the
+workspace settings (so the choice survives reloads), reconnects to that
+agent and refreshes the chat: sessions belong to an agent, so the
+conversation clears and the session list now comes from the newly
+selected agent. The panel also shows the engine the connected agent
+reported, or `Disconnected` when it cannot be reached. Editing
+`claudio.agents` / `claudio.selectedAgent` directly in `settings.json`
+has the same effect — the extension picks the change up live.
 
 ### Running the backend in Docker
 
@@ -169,6 +183,7 @@ Open the **Claudio** view in the Secondary Sidebar (or `Ctrl+Alt+C`).
 | Compact context | `/compact` |
 | Clear session | `/clear` |
 | Open config | **Claudio: Open Configuration** or `/config` |
+| Switch agent | **Config** tab → click an agent in the **Agents** panel |
 
 **Status bar** (left side, click to jump into chat):
 
@@ -284,11 +299,12 @@ carry a `requestId`; the host always answers with a `response` envelope
 **webview → host:** `ready`, `chat.send`, `chat.stop`, `approval.decide`,
 `session.list`, `session.load`, `session.clear`, `session.compact`,
 `config.get`, `config.put`, `config.validate`, `config.llmTest`,
-`config.history`, `config.restore`, `file.open`, `file.pick`, `selection.get`
+`config.history`, `config.restore`, `agents.list`, `agents.select`,
+`file.open`, `file.pick`, `selection.get`
 
 **host → webview:** `init`, `chat.event`, `chat.started`, `chat.done`,
 `response`, `workspace.changed`, `selection.changed`, `open.tab`,
-`session.cleared`, `status`
+`session.cleared`, `agents.state`, `status`
 
 `init` is the webview's hydration payload and carries the live run state:
 `running`, `runId`, `sessionId`, `pendingApproval` (plus `workspace`,
@@ -321,7 +337,9 @@ see **Run state survives a pane switch** below.
 │   │   └── agents.test.ts
 │   ├── connection/
 │   │   ├── ConnectionManager.ts Client per agent, selected-only connection, engine id
-│   │   └── ConnectionManager.test.ts
+│   │   ├── ConnectionManager.test.ts
+│   │   ├── AgentService.ts     Active-agent routing, selection persistence, view refresh
+│   │   └── AgentService.test.ts
 │   ├── workspace/
 │   │   ├── binding.ts          PUT /config { agent.workspace_dir }
 │   │   ├── diff.ts             Proposed-content builder + diff view
@@ -350,7 +368,9 @@ see **Run state survives a pane switch** below.
 │       │   ├── ContextGauge.tsx
 │       │   └── PlanTracker.tsx
 │       └── config/
-│           └── ConfigView.tsx  Full config editor
+│           ├── ConfigView.tsx  Full config editor
+│           ├── AgentsPanel.tsx Agent list, active marker, engine display
+│           └── AgentsPanel.test.tsx
 ├── media/icon.svg              View container icon
 ├── scripts/render-test.mjs     Headless-Chrome render smoke test
 ├── esbuild.js                  Host bundle build

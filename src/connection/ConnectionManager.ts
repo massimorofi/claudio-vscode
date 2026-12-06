@@ -26,10 +26,13 @@ export interface AgentStatusResponse {
 
 /**
  * A client bound to one agent. `connect` establishes the connection
- * and returns the agent's status response; `disconnect` tears it down.
+ * and returns the agent's status response; `disconnect` tears it
+ * down. `client` is the HTTP client chat/session/config traffic is
+ * routed through while this agent is the selected one.
  */
 export interface AgentClient {
   readonly agent: ClaudioAgent
+  readonly client: BackendClient
   connect(): Promise<AgentStatusResponse>
   disconnect(): Promise<void>
 }
@@ -39,6 +42,7 @@ export function createAgentClient(agent: ClaudioAgent): AgentClient {
   const client = new BackendClient(agent.address, agent.apiKey)
   return {
     agent,
+    client,
     async connect() {
       return client.get<AgentStatusResponse>('/status')
     },
@@ -68,7 +72,7 @@ function sameAgent(a: ClaudioAgent | null, b: ClaudioAgent | null): boolean {
 export class ConnectionManager {
   private clients = new Map<string, AgentClient>()
   private selected: ClaudioAgent | null = null
-  private activeClient: AgentClient | null = null
+  private activeAgentClient: AgentClient | null = null
   private connected = false
   private engine: EngineId | null = null
   private createClient: (agent: ClaudioAgent) => AgentClient
@@ -87,6 +91,15 @@ export class ConnectionManager {
 
   clientFor(name: string): AgentClient | undefined {
     return this.clients.get(name)
+  }
+
+  /**
+   * HTTP client of the connected agent, or null when nothing is
+   * connected. Chat, session and config traffic must go through this
+   * so every view talks to the selected agent.
+   */
+  get activeClient(): BackendClient | null {
+    return this.connected ? this.activeAgentClient?.client ?? null : null
   }
 
   get selectedAgent(): ClaudioAgent | null {
@@ -163,7 +176,7 @@ export class ConnectionManager {
     if (!this.selected) return
     const client = this.clients.get(this.selected.name)
     if (!client) return
-    this.activeClient = client
+    this.activeAgentClient = client
     try {
       const status = await client.connect()
       this.connected = true
@@ -171,7 +184,7 @@ export class ConnectionManager {
       this.engine = engine || null
       this.emit()
     } catch (e) {
-      this.activeClient = null
+      this.activeAgentClient = null
       this.connected = false
       this.engine = null
       this.emit()
@@ -180,9 +193,9 @@ export class ConnectionManager {
   }
 
   private async closeConnection(): Promise<void> {
-    if (this.activeClient) {
-      await this.activeClient.disconnect()
-      this.activeClient = null
+    if (this.activeAgentClient) {
+      await this.activeAgentClient.disconnect()
+      this.activeAgentClient = null
     }
     this.connected = false
     this.engine = null

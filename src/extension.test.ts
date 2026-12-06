@@ -101,6 +101,7 @@ vi.mock('./chat/ChatController', () => ({
     cost = 0
     contextPercent = 0
     setWorkspaceRoot = vi.fn()
+    setClient = vi.fn()
     newSession = vi.fn()
     setSessionId = vi.fn()
     send = vi.fn(async () => {})

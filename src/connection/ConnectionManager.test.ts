@@ -17,6 +17,7 @@ import {
   type AgentStatusResponse,
 } from './ConnectionManager'
 import type { ClaudioAgent } from '../config/agents'
+import type { BackendClient } from '../backend/client'
 
 interface FakeClient extends AgentClient {
   connectCount: number
@@ -29,6 +30,7 @@ function fakeClientFactory() {
   const createClient = (agent: ClaudioAgent): FakeClient => {
     const client: FakeClient = {
       agent,
+      client: { baseUrl: agent.address, token: agent.apiKey } as unknown as BackendClient,
       connectCount: 0,
       disconnectCount: 0,
       status: { state: 'running', engine: 'ADK' },
@@ -172,6 +174,7 @@ describe('ConnectionManager', () => {
     const manager = new ConnectionManager({
       createClient: (agent) => ({
         agent,
+        client: { baseUrl: agent.address } as unknown as BackendClient,
         async connect() {
           throw new Error('unreachable')
         },
@@ -185,6 +188,18 @@ describe('ConnectionManager', () => {
     expect(manager.isConnected).toBe(false)
     expect(manager.engineId).toBeNull()
     expect(states).toContain('false:null')
+  })
+
+  it('exposes the active BackendClient of the selected agent only', async () => {
+    const { createClient } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    expect(manager.activeClient).toBeNull()
+    await manager.update({ agents: [local, staging], selectedAgent: 'Local' })
+    expect(manager.activeClient?.baseUrl).toBe(local.address)
+    await manager.update({ agents: [local, staging], selectedAgent: 'Staging' })
+    expect(manager.activeClient?.baseUrl).toBe(staging.address)
+    await manager.disconnect()
+    expect(manager.activeClient).toBeNull()
   })
 
   it('emits state changes with the engine id', async () => {

@@ -16,6 +16,9 @@ import { computeInitState, type InitPayload } from './chat/initState'
 import { StatusBar } from './status/StatusBar'
 import { Bridge } from './bridge/Bridge'
 import { readSettings, getToken, setToken, onDidChangeToken } from './settings'
+import { LEGACY_AGENT_NAME, readAgentsSettings } from './config/agents'
+import type { AgentsSettings } from './config/agents'
+import { AgentService } from './connection/AgentService'
 import type { ActiveRunResponse } from './shared/types'
 import { createSessionForWorkspace, primaryWorkspaceFolder } from './workspace/binding'
 import { getActiveSelection } from './workspace/selection'
@@ -29,6 +32,7 @@ let configController: ConfigController
 let chatController: ChatController
 let bridge: Bridge
 let statusBar: StatusBar
+let agents: AgentService
 
 // Guards against a second resume firing while one is already in flight (the
 // `ready` handshake and a visibility change can both discover the same run).
@@ -55,6 +59,47 @@ async function reloadToken(context: vscode.ExtensionContext): Promise<void> {
       `Claudio: could not read the backend token — ${msg}`,
     )
   }
+}
+
+/**
+ * Agent settings with the secret-storage token folded in: a
+ * legacy-migrated agent carries only the `claudio.backend.token`
+ * fallback, so the stored secret (the recommended place for the token)
+ * is applied to its API key before the connection manager uses it.
+ */
+async function effectiveAgentSettings(
+  context: vscode.ExtensionContext,
+): Promise<AgentsSettings> {
+  const settings = readAgentsSettings()
+  if (settings.agents.length === 1 && settings.agents[0].name === LEGACY_AGENT_NAME && !settings.agents[0].apiKey) {
+    const secret = await getToken(context).catch(() => '')
+    if (secret) settings.agents[0] = { ...settings.agents[0], apiKey: secret }
+  }
+  return settings
+}
+
+/**
+ * The selected agent changed (or the first one connected). Rewire every
+ * view onto the new agent's client and refresh the chat: sessions
+ * belong to an agent, so the previous agent's conversation is not
+ * reachable here — the webview clears and the session list now comes
+ * from the new agent.
+ */
+async function onActiveAgentChange(): Promise<void> {
+  const active = agents.activeClient
+  if (active) {
+    client = active
+    chatController.setClient(client)
+    configController.setClient(client)
+  }
+  chatController.newSession()
+  bridge.post({ type: 'session.cleared' })
+  try {
+    await startNewSession()
+  } catch {
+    /* surfaced by the next request */
+  }
+  await sendInit().catch(() => {})
 }
 
 /**
@@ -265,6 +310,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerBridgeHandlers()
   registerCommands(context)
 
+  // Multi-agent layer: one client per configured agent, only the
+  // selected one connected; every view follows the selection.
+  agents = new AgentService({
+    onState: (st) => bridge.post({ type: 'agents.state', ...st }),
+    onActiveAgentChange: () => void onActiveAgentChange(),
+  })
+  void effectiveAgentSettings(context)
+    .then((s) => agents.sync(s))
+    .catch(() => {})
+
   // When the opened folder changes, start a NEW session bound to the new
   // folder rather than re-binding the existing one: the workspace is fixed
   // at session creation, so a different tree means a different session.
@@ -288,13 +343,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         client.baseUrl = s.url.replace(/\/+$/, '')
         void reloadToken(context)
       }
+      if (
+        e.affectsConfiguration('claudio.agents') ||
+        e.affectsConfiguration('claudio.selectedAgent')
+      ) {
+        void effectiveAgentSettings(context)
+          .then((s) => agents.sync(s))
+          .catch(() => {})
+      }
     }),
   )
 
   // Token changed in secret storage (e.g. written by another VS Code
   // window): pick it up without reloading the extension.
   context.subscriptions.push(
-    onDidChangeToken(context, () => void reloadToken(context)),
+    onDidChangeToken(context, () => {
+      void reloadToken(context)
+      void effectiveAgentSettings(context)
+        .then((s) => agents.sync(s))
+        .catch(() => {})
+    }),
   )
 
   // Initial session + health check (non-blocking; the UI shows connection state).
@@ -438,6 +506,14 @@ function registerBridgeHandlers(): void {
   bridge.on('config.restore', async (msg) => {
     const m = msg as { id: number }
     return configController.restore(m.id)
+  })
+
+  bridge.on('agents.list', async () => agents.state())
+
+  bridge.on('agents.select', async (msg) => {
+    const m = msg as { name: string }
+    await agents.selectAgent(m.name)
+    return agents.state()
   })
 
   bridge.on('file.open', async (msg) => {

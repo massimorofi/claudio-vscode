@@ -92,6 +92,15 @@ export class ChatController {
     this.workspaceRoot = root
   }
 
+  /**
+   * Point the controller at another agent's client. Called when the
+   * selected agent changes so subsequent chat traffic (and run
+   * resume/cancel) goes to the active agent.
+   */
+  setClient(client: BackendClient): void {
+    this.client = client
+  }
+
   setApprovalMode(mode: string): void {
     this.approvalMode = mode
   }

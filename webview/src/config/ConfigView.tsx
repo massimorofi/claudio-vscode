@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Save, Play, AlertTriangle, History } from 'lucide-react'
 import { bridge } from '../bridge/client'
+import AgentsPanel from './AgentsPanel'
 import type {
   AppConfig,
   ConfigHistoryEntry,
@@ -35,7 +36,7 @@ const toDraft = (cfg: AppConfig): AppConfig => ({
  * draft; saving sends a merge-patch to the backend via the host, which also
  * re-asserts the VS Code workspace binding.
  */
-export default function ConfigView() {
+function ConfigBody() {
   const [tab, setTab] = useState<Tab>('llm')
   const [draft, setDraft] = useState<AppConfig | null>(null)
   const [restartNeeded, setRestartNeeded] = useState(false)
@@ -262,6 +263,22 @@ export default function ConfigView() {
         >
           <Save size={16} /> Save configuration
         </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Config tab shell: the agents panel (list / switch / engine) stays on
+ * top even while the backend config is loading or unreachable, then the
+ * backend configuration form follows.
+ */
+export default function ConfigView() {
+  return (
+    <div className="flex h-full flex-col">
+      <AgentsPanel />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ConfigBody />
       </div>
     </div>
   )

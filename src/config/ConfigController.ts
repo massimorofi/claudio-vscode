@@ -15,6 +15,11 @@ import type {
 export class ConfigController {
   constructor(private client: BackendClient) {}
 
+  /** Route subsequent config calls through another agent's client. */
+  setClient(client: BackendClient): void {
+    this.client = client
+  }
+
   async get(): Promise<ConfigResponse> {
     return this.client.get<ConfigResponse>('/config')
   }

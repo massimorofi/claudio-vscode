@@ -37,6 +37,8 @@ export type WebviewToHost =
   | { type: 'config.llmTest'; requestId: string; llm: Record<string, unknown> }
   | { type: 'config.history'; requestId: string }
   | { type: 'config.restore'; requestId: string; id: number }
+  | { type: 'agents.list'; requestId: string }
+  | { type: 'agents.select'; requestId: string; name: string }
   | { type: 'file.open'; path: string }
   | { type: 'file.pick'; requestId: string }
   | { type: 'selection.get'; requestId: string }
@@ -80,6 +82,16 @@ export type HostToWebview =
   | { type: 'session.cleared' }
   | { type: 'session.renamed'; sessionId: string; title: string }
   | {
+      type: 'agents.state'
+      /** Configured agents, in settings order. */
+      agents: { name: string; address: string }[]
+      /** Name of the agent the extension is connected to. */
+      selectedAgent: string
+      /** Engine identifier reported by the connected agent, if any. */
+      engine: string | null
+      connected: boolean
+    }
+  | {
       type: 'status'
       state: 'idle' | 'running' | 'awaiting_approval' | 'error'
       costUsd: number
@@ -104,6 +116,8 @@ export const REQUEST_TYPES = new Set<string>([
   'config.llmTest',
   'config.history',
   'config.restore',
+  'agents.list',
+  'agents.select',
   'file.pick',
   'selection.get',
 ])

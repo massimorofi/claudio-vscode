@@ -114,7 +114,10 @@
           "markdownDescription": "List of Claudio backend agents, each with a display `name`, an `address` (base URL of the backend HTTP API) and an `apiKey`. Mirrors the multi-agent setup of the web UI. When empty, the legacy `#claudio.backend.url#` / `#claudio.backend.token#` settings are migrated into a one-entry list.",
           "items": {
             "type": "object",
-            "required": ["name", "address"],
+            "required": [
+              "name",
+              "address"
+            ],
             "additionalProperties": false,
             "properties": {
               "name": {
@@ -179,6 +182,8 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^20.14.0",
     "@types/react": "^18.3.10",
     "@types/react-dom": "^18.3.0",
@@ -187,6 +192,7 @@
     "@vscode/vsce": "^3.0.0",
     "concurrently": "^9.0.0",
     "esbuild": "^0.24.0",
+    "jsdom": "^25.0.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.6.2",
     "vite": "^5.4.8",
