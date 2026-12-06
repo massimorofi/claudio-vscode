@@ -18,6 +18,18 @@ const commandToString = (cmd: unknown): string =>
 
 const stringToCommand = (s: string): string[] => s.split(/\s+/).filter(Boolean)
 
+// Normalize a config as returned by the API into the shape the form edits.
+const toDraft = (cfg: AppConfig): AppConfig => ({
+  ...cfg,
+  mcp: {
+    ...cfg.mcp,
+    servers: (cfg.mcp?.servers ?? []).map((s) => ({
+      ...s,
+      command: commandToString(s.command),
+    })),
+  },
+})
+
 /**
  * Configuration panel driven through the host bridge. The webview holds a local
  * draft; saving sends a merge-patch to the backend via the host, which also
@@ -43,16 +55,7 @@ export default function ConfigView() {
       if (!cfg) {
         throw new Error('Backend returned no configuration.')
       }
-      setDraft({
-        ...cfg,
-        mcp: {
-          ...cfg.mcp,
-          servers: (cfg.mcp?.servers ?? []).map((s) => ({
-            ...s,
-            command: commandToString(s.command),
-          })),
-        },
-      })
+      setDraft(toDraft(cfg))
     } catch (e) {
       setMessage({ kind: 'err', text: (e as Error).message })
     }
@@ -88,9 +91,13 @@ export default function ConfigView() {
         },
       }
       const res = await bridge.request<{
+        config?: AppConfig
         restart_required: string[]
         changed_keys: string[]
       }>('config.put', { patch: payload })
+      // Adopt what the backend says it saved. Keeping the local draft instead
+      // would hide a value the backend did not keep until the next remount.
+      if (res.config) setDraft(toDraft(res.config))
       const needs = (res.restart_required ?? []).length > 0
       setRestartNeeded(needs)
       setMessage({
