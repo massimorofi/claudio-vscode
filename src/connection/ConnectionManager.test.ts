@@ -1,0 +1,202 @@
+// ConnectionManager: one client per configured agent, only the
+// selected agent connected, reconnect on selection change and engine
+// identifier exposure from the agent status response.
+
+import { describe, it, expect, vi } from 'vitest'
+
+// config/agents imports vscode for settings reading; stub it out.
+vi.mock('vscode', () => ({
+  workspace: {
+    getConfiguration: () => ({ get: (_k: string, def?: unknown) => def }),
+  },
+}))
+
+import {
+  ConnectionManager,
+  type AgentClient,
+  type AgentStatusResponse,
+} from './ConnectionManager'
+import type { ClaudioAgent } from '../config/agents'
+
+interface FakeClient extends AgentClient {
+  connectCount: number
+  disconnectCount: number
+  status: AgentStatusResponse
+}
+
+function fakeClientFactory() {
+  const created: FakeClient[] = []
+  const createClient = (agent: ClaudioAgent): FakeClient => {
+    const client: FakeClient = {
+      agent,
+      connectCount: 0,
+      disconnectCount: 0,
+      status: { state: 'running', engine: 'ADK' },
+      async connect() {
+        client.connectCount++
+        return client.status
+      },
+      async disconnect() {
+        client.disconnectCount++
+      },
+    }
+    created.push(client)
+    return client
+  }
+  return { createClient, created }
+}
+
+const local: ClaudioAgent = {
+  name: 'Local',
+  address: 'http://127.0.0.1:8100',
+  apiKey: 'k1',
+}
+const staging: ClaudioAgent = {
+  name: 'Staging',
+  address: 'https://staging.example',
+  apiKey: 'k2',
+}
+
+describe('ConnectionManager', () => {
+  it('creates a client per configured agent', async () => {
+    const { createClient, created } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({
+      agents: [local, staging],
+      selectedAgent: 'Local',
+    })
+    expect(created).toHaveLength(2)
+    expect(manager.agentClients).toHaveLength(2)
+    expect(manager.clientFor('Local')?.agent).toEqual(local)
+    expect(manager.clientFor('Staging')?.agent).toEqual(staging)
+  })
+
+  it('connects only the selected agent', async () => {
+    const { createClient, created } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({
+      agents: [local, staging],
+      selectedAgent: 'Staging',
+    })
+    expect(manager.selectedAgent).toEqual(staging)
+    expect(manager.isConnected).toBe(true)
+    const stagingClient = created.find((c) => c.agent.name === 'Staging')!
+    const localClient = created.find((c) => c.agent.name === 'Local')!
+    expect(stagingClient.connectCount).toBe(1)
+    expect(localClient.connectCount).toBe(0)
+  })
+
+  it('falls back to the first agent when nothing is selected', async () => {
+    const { createClient, created } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({ agents: [local, staging], selectedAgent: '' })
+    expect(manager.selectedAgent).toEqual(local)
+    expect(created[0].connectCount).toBe(1)
+    expect(created[1].connectCount).toBe(0)
+  })
+
+  it('reconnects to the new agent when the selection changes', async () => {
+    const { createClient, created } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({ agents: [local, staging], selectedAgent: 'Local' })
+    await manager.update({ agents: [local, staging], selectedAgent: 'Staging' })
+    const localClient = created.find((c) => c.agent.name === 'Local')!
+    const stagingClient = created.find((c) => c.agent.name === 'Staging')!
+    expect(localClient.disconnectCount).toBe(1)
+    expect(localClient.connectCount).toBe(1)
+    expect(stagingClient.connectCount).toBe(1)
+    expect(stagingClient.disconnectCount).toBe(0)
+    expect(manager.selectedAgent).toEqual(staging)
+    expect(manager.isConnected).toBe(true)
+  })
+
+  it('does not reconnect when the selection is unchanged', async () => {
+    const { createClient, created } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({ agents: [local, staging], selectedAgent: 'Local' })
+    await manager.update({ agents: [local, staging], selectedAgent: 'Local' })
+    expect(created[0].connectCount).toBe(1)
+    expect(created[0].disconnectCount).toBe(0)
+  })
+
+  it('reconnects when the selected agent address changes', async () => {
+    const { createClient, created } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({ agents: [local], selectedAgent: 'Local' })
+    const moved: ClaudioAgent = { ...local, address: 'http://127.0.0.1:9000' }
+    await manager.update({ agents: [moved], selectedAgent: 'Local' })
+    expect(created).toHaveLength(2)
+    expect(created[0].disconnectCount).toBe(1)
+    expect(created[1].connectCount).toBe(1)
+    expect(manager.selectedAgent).toEqual(moved)
+  })
+
+  it('exposes the engine identifier reported by the connected agent', async () => {
+    for (const engine of ['ADK', 'Claude Code', 'Opencode']) {
+      const { createClient } = fakeClientFactory()
+      const manager = new ConnectionManager({ createClient })
+      await manager.update({ agents: [local], selectedAgent: 'Local' })
+      const client = manager.clientFor('Local') as unknown as FakeClient
+      client.status = { state: 'running', engine }
+      await manager.refresh()
+      expect(manager.engineId).toBe(engine)
+    }
+  })
+
+  it('passes through future engine values unchanged', async () => {
+    const { createClient } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    await manager.update({ agents: [local], selectedAgent: 'Local' })
+    const client = manager.clientFor('Local') as unknown as FakeClient
+    client.status = { state: 'running', engine: 'NextGen' }
+    await manager.refresh()
+    expect(manager.engineId).toBe('NextGen')
+  })
+
+  it('reports a null engine when not connected or not reported', async () => {
+    const { createClient } = fakeClientFactory()
+    const manager = new ConnectionManager({ createClient })
+    expect(manager.engineId).toBeNull()
+    await manager.update({ agents: [local], selectedAgent: 'Local' })
+    const client = manager.clientFor('Local') as unknown as FakeClient
+    client.status = { state: 'running' }
+    await manager.refresh()
+    expect(manager.engineId).toBeNull()
+    await manager.disconnect()
+    expect(manager.isConnected).toBe(false)
+    expect(manager.engineId).toBeNull()
+  })
+
+  it('clears the connection when connecting fails', async () => {
+    const states: string[] = []
+    const manager = new ConnectionManager({
+      createClient: (agent) => ({
+        agent,
+        async connect() {
+          throw new Error('unreachable')
+        },
+        async disconnect() {},
+      }),
+      onStateChange: (s) => states.push(`${s.connected}:${s.engine}`),
+    })
+    await expect(
+      manager.update({ agents: [local], selectedAgent: 'Local' }),
+    ).rejects.toThrow('unreachable')
+    expect(manager.isConnected).toBe(false)
+    expect(manager.engineId).toBeNull()
+    expect(states).toContain('false:null')
+  })
+
+  it('emits state changes with the engine id', async () => {
+    const seen: string[] = []
+    const { createClient } = fakeClientFactory()
+    const manager = new ConnectionManager({
+      createClient,
+      onStateChange: (s) => seen.push(`${s.agent?.name}:${s.engine}`),
+    })
+    await manager.update({ agents: [local, staging], selectedAgent: 'Local' })
+    expect(seen).toContain('Local:ADK')
+    await manager.update({ agents: [local, staging], selectedAgent: 'Staging' })
+    expect(seen).toContain('Staging:ADK')
+  })
+})

@@ -88,6 +88,13 @@ list named `Default` (address = `claudio.backend.url`, API key =
 `claudio.backend.token`). Nothing breaks on existing setups; adding an
 explicit `claudio.agents` list takes over completely.
 
+**Connection manager.** The extension creates one client per configured
+agent but keeps **only the selected agent connected**; changing
+`claudio.selectedAgent` disconnects the previous agent and reconnects to
+the new one. The connected agent's status response also reports which
+engine it runs — `ADK`, `Claude Code`, `Opencode`, or any future value —
+and the extension exposes that engine identifier unchanged.
+
 ### Running the backend in Docker
 
 The defaults above assume a backend started locally with `backend-start.sh`
@@ -234,12 +241,15 @@ webview that is re-created mid-run (pane switch, window reload) would revert to
 
 ## Backend API surface
 
-All calls go to `{claudio.backend.url}/api/v1` with `Authorization: Bearer <token>`,
-except the liveness probe which is unauthenticated.
+All calls go to `{address of the selected agent}/api/v1` (falling back to
+`{claudio.backend.url}/api/v1` for legacy single-endpoint configs) with
+`Authorization: Bearer <apiKey>`, except the liveness probe which is
+unauthenticated.
 
 | Method | Path | Used for |
 | --- | --- | --- |
 | `GET` | `/healthz` (no `/api/v1` prefix) | Liveness probe, auto-start wait |
+| `GET` | `/status` | Agent status; reports the engine id (`ADK`, `Claude Code`, `Opencode`, …) |
 | `GET` | `/config` | Read effective config |
 | `PUT` | `/config` | Merge-patch config (also how the workspace is bound) |
 | `POST` | `/config/validate` | Validate a candidate config without saving |
@@ -307,7 +317,11 @@ see **Run state survives a pane switch** below.
 │   │   └── approvals.ts        Approve / deny round-trip
 │   ├── config/
 │   │   ├── ConfigController.ts get/put/validate/test/history/restore + rebind
-│   │   └── agents.ts           Agent list model + legacy endpoint migration
+│   │   ├── agents.ts           Agent list model + legacy endpoint migration
+│   │   └── agents.test.ts
+│   ├── connection/
+│   │   ├── ConnectionManager.ts Client per agent, selected-only connection, engine id
+│   │   └── ConnectionManager.test.ts
 │   ├── workspace/
 │   │   ├── binding.ts          PUT /config { agent.workspace_dir }
 │   │   ├── diff.ts             Proposed-content builder + diff view
