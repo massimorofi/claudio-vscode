@@ -54,11 +54,39 @@ Open **Settings → Claudio** (`Ctrl+,`, search "Claudio"):
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `claudio.backend.url` | `http://127.0.0.1:8100` | Base URL of the backend HTTP API. |
-| `claudio.backend.token` | `""` | Bearer token. **Prefer the command below** so it lands in secret storage, not `settings.json`. |
+| `claudio.agents` | `[]` | List of Claudio agents, each with a display `name`, an `address` and an `apiKey`. See [Agents](#agents). |
+| `claudio.selectedAgent` | `""` | Display name of the currently selected agent from `claudio.agents`. |
+| `claudio.backend.url` | `http://127.0.0.1:8100` | **Legacy.** Base URL of the backend HTTP API. Migrated into a one-entry agent list when `claudio.agents` is empty. |
+| `claudio.backend.token` | `""` | **Legacy.** Bearer token. Migrated into the one-entry agent list when `claudio.agents` is empty. **Prefer the command below** so it lands in secret storage, not `settings.json`. |
 | `claudio.backend.path` | `""` | Absolute path to the Claudio repo root (the folder with `backend-start.sh`). Required for auto-start. |
 | `claudio.backend.autoStart` | `true` | Start the backend daemon automatically when it is not reachable. |
 | `claudio.workspace.bind` | `true` | Bind the agent's workspace to the folder opened in VS Code. |
+
+### Agents
+
+Mirroring the web UI, you can configure several Claudio backend agents and
+switch between them. Each entry in `claudio.agents` has a display `name`,
+the `address` (base URL of that agent's backend HTTP API) and its `apiKey`;
+`claudio.selectedAgent` names the agent the extension should talk to:
+
+```json
+"claudio.agents": [
+  { "name": "Local",   "address": "http://127.0.0.1:8100",      "apiKey": "" },
+  { "name": "Staging", "address": "https://staging.example",    "apiKey": "staging-key" },
+  { "name": "Prod",    "address": "https://prod.example",       "apiKey": "prod-key" }
+],
+"claudio.selectedAgent": "Staging"
+```
+
+Entries without a `name` or `address` are ignored. If `claudio.selectedAgent`
+is empty (or names an unknown agent), the first agent in the list is used.
+
+**Migration from the legacy single endpoint.** If you still use only
+`claudio.backend.url` / `claudio.backend.token` and leave `claudio.agents`
+empty, those two settings are migrated automatically into a one-entry agent
+list named `Default` (address = `claudio.backend.url`, API key =
+`claudio.backend.token`). Nothing breaks on existing setups; adding an
+explicit `claudio.agents` list takes over completely.
 
 ### Running the backend in Docker
 
@@ -278,7 +306,8 @@ see **Run state survives a pane switch** below.
 │   │   ├── ChatController.ts   Run lifecycle, SSE consumption, reattach
 │   │   └── approvals.ts        Approve / deny round-trip
 │   ├── config/
-│   │   └── ConfigController.ts get/put/validate/test/history/restore + rebind
+│   │   ├── ConfigController.ts get/put/validate/test/history/restore + rebind
+│   │   └── agents.ts           Agent list model + legacy endpoint migration
 │   ├── workspace/
 │   │   ├── binding.ts          PUT /config { agent.workspace_dir }
 │   │   ├── diff.ts             Proposed-content builder + diff view

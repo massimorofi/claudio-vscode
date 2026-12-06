@@ -108,15 +108,45 @@
     "configuration": {
       "title": "Claudio",
       "properties": {
+        "claudio.agents": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "List of Claudio backend agents, each with a display `name`, an `address` (base URL of the backend HTTP API) and an `apiKey`. Mirrors the multi-agent setup of the web UI. When empty, the legacy `#claudio.backend.url#` / `#claudio.backend.token#` settings are migrated into a one-entry list.",
+          "items": {
+            "type": "object",
+            "required": ["name", "address"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Display name of the agent (used by claudio.selectedAgent)."
+              },
+              "address": {
+                "type": "string",
+                "description": "Base URL of this agent's claudio-backend HTTP API."
+              },
+              "apiKey": {
+                "type": "string",
+                "default": "",
+                "description": "API key (bearer token) for this agent."
+              }
+            }
+          }
+        },
+        "claudio.selectedAgent": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Display name of the currently selected agent from `#claudio.agents#`. When empty or unknown, the first agent in the list is used."
+        },
         "claudio.backend.url": {
           "type": "string",
           "default": "http://127.0.0.1:8100",
-          "description": "Base URL of the claudio-backend HTTP API."
+          "markdownDescription": "**Legacy.** Base URL of the claudio-backend HTTP API. Used only when `#claudio.agents#` is empty: it is migrated into a one-entry agent list. Prefer `#claudio.agents#`."
         },
         "claudio.backend.token": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Bearer token for the backend. Prefer `Claudio: Set Backend Token`, which stores it in VS Code's secret storage instead of settings.json."
+          "markdownDescription": "**Legacy.** Bearer token for the backend, migrated into the one-entry agent list when `#claudio.agents#` is empty. Prefer the `apiKey` field of `#claudio.agents#`, or `Claudio: Set Backend Token`, which stores it in VS Code's secret storage instead of settings.json."
         },
         "claudio.backend.path": {
           "type": "string",
@@ -142,6 +172,7 @@
     "build:webview": "node node_modules/vite/bin/vite.js build --config vite.webview.config.mts",
     "watch": "node node_modules/concurrently/dist/bin/concurrently.js -n host,webview \"node esbuild.js --watch\" \"node node_modules/vite/bin/vite.js build --config vite.webview.config.mts --watch\"",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "compile": "node node_modules/typescript/bin/tsc --noEmit",
     "test": "node node_modules/vitest/vitest.mjs run",
     "package": "node node_modules/@vscode/vsce/vsce package",
     "vscode:prepublish": "npm run build"
