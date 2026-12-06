@@ -7,6 +7,20 @@
 
 import type { ApprovalRequest, StreamEvent } from '../shared/types'
 
+/**
+ * One agent row as sent by the config tab's agents panel when editing
+ * the list. `originalName` identifies the stored entry being edited
+ * (absent for a newly added agent). `apiKey` is only honored when
+ * nonempty — blank means "keep the stored key", so secrets never
+ * round-trip through the webview.
+ */
+export interface AgentEdit {
+  name: string
+  address: string
+  apiKey?: string
+  originalName?: string
+}
+
 // ---- webview → host ----
 
 export type WebviewToHost =
@@ -39,6 +53,7 @@ export type WebviewToHost =
   | { type: 'config.restore'; requestId: string; id: number }
   | { type: 'agents.list'; requestId: string }
   | { type: 'agents.select'; requestId: string; name: string }
+  | { type: 'agents.update'; requestId: string; agents: AgentEdit[] }
   | { type: 'file.open'; path: string }
   | { type: 'file.pick'; requestId: string }
   | { type: 'selection.get'; requestId: string }
@@ -118,6 +133,7 @@ export const REQUEST_TYPES = new Set<string>([
   'config.restore',
   'agents.list',
   'agents.select',
+  'agents.update',
   'file.pick',
   'selection.get',
 ])

@@ -86,6 +86,26 @@ export function readAgentsSettings(): AgentsSettings {
 }
 
 /**
+ * Persist the agent list to the `claudio.agents` workspace setting
+ * (global when no workspace is open). Values are trimmed the same way
+ * readers trim them, so what is stored is exactly what readers see.
+ */
+export async function writeAgentsSettings(agents: ClaudioAgent[]): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('claudio')
+  const target = (vscode.ConfigurationTarget as { Workspace?: number } | undefined)
+    ?.Workspace
+  await cfg.update(
+    'agents',
+    agents.map((a) => ({
+      name: a.name.trim(),
+      address: a.address.trim().replace(/\/+$/, ''),
+      apiKey: a.apiKey.trim(),
+    })),
+    target ?? true,
+  )
+}
+
+/**
  * The currently selected agent: the entry whose name matches
  * `selectedAgent`, falling back to the first agent when nothing (or
  * nothing known) is selected. Returns null only for an empty list.

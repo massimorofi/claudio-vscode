@@ -105,7 +105,15 @@ workspace settings (so the choice survives reloads), reconnects to that
 agent and refreshes the chat: sessions belong to an agent, so the
 conversation clears and the session list now comes from the newly
 selected agent. The panel also shows the engine the connected agent
-reported, or `Disconnected` when it cannot be reached. Editing
+reported, or `Disconnected` when it cannot be reached.
+
+**Editing agents from the Config tab.** The pencil button on each row
+edits that agent's name, address and API key inline; **Add agent**
+appends a new entry. Saving writes the list to `claudio.agents` and
+reconnects, so you can point the extension at any backend without
+touching `settings.json`. Leaving the API key field blank keeps the
+key already stored for that agent (a token saved via *Claudio: Set
+Backend Token* is never rewritten into `settings.json`). Editing
 `claudio.agents` / `claudio.selectedAgent` directly in `settings.json`
 has the same effect — the extension picks the change up live.
 
@@ -122,19 +130,24 @@ container's proxy:
 ```
 
 A VS Code session binds to the folder you have open, and the extension sends
-that folder's **host path**. For the agent to resolve it, the folder must
-exist inside the container at the same path. In `claudio/compose.yaml` the
-host projects root is bind-mounted at its own path and added to the agent's
-allowed roots:
+that folder's **host path** — which can be anywhere on your machine. The
+backend bind-mounts exactly that directory into its own container **when the
+session is created**, so no per-project mount or redeploy is needed. The
+deployment only needs, once, in the backend service:
 
 ```yaml
-- ${CLAUDIO_HOST_PROJECTS_DIR:-/home/briggen/Dev/code/ai}:${CLAUDIO_HOST_PROJECTS_DIR:-/home/briggen/Dev/code/ai}
+volumes:
+  - /:/host:rslave        # host mirror the workspace is mounted from
+cap_add:
+  - SYS_ADMIN             # lets the backend `sudo mount --bind` it
 ```
 
-Set `CLAUDIO_HOST_PROJECTS_DIR` in the backend's `.env` to the absolute host
-directory that contains the projects you open in VS Code. Sessions started
-from the **web UI** keep using the configured `/workspace` (mounted from
-`CLAUDIO_WORKSPACE_DIR`); only VS Code sessions bind to the open folder.
+plus `agent.workspace_auto_mount: true` (and `workspace_host_mirror: /host`)
+in the backend's `config.yaml`. The mount happens at `POST /sessions` and is
+re-applied when a session resumes after a container restart. Auto-mounted
+workspaces bypass `workspace_allowed_roots`; dangerous roots (`/`, `/home`,
+…) stay refused. Sessions started from the **web UI** keep using the
+configured `/workspace`.
 
 ### Backend token
 

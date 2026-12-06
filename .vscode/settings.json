@@ -1,0 +1,20 @@
+{
+    "claudio.agents": [
+        {
+            "name": "Default",
+            "address": "http://127.0.0.1:8080",
+            "apiKey": ""
+        },
+        {
+            "name": "Clams-Planner",
+            "address": "http://192.168.1.172:1072",
+            "apiKey": "dev-token-change-me"
+        },
+        {
+            "name": "Clams-Executor",
+            "address": "http://192.168.1.172:1073",
+            "apiKey": "dev-token-change-me"
+        }
+    ],
+    "claudio.selectedAgent": "Clams-Executor"
+}

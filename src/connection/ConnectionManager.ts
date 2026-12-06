@@ -5,7 +5,7 @@
 // exposes the engine identifier (ADK, Claude Code, Opencode, or any
 // future value) reported by the connected agent's status response.
 
-import { BackendClient } from '../backend/client'
+import { ApiError, BackendClient } from '../backend/client'
 import { getSelectedAgent } from '../config/agents'
 import type { AgentsSettings, ClaudioAgent } from '../config/agents'
 
@@ -37,14 +37,26 @@ export interface AgentClient {
   disconnect(): Promise<void>
 }
 
-/** Default factory: an HTTP client per agent validated via GET /status. */
+/**
+ * Default factory: an HTTP client per agent validated via
+ * GET /agent/status (the route current Claudio backends expose).
+ * Older builds answered on /status, so a 404 on the new path falls
+ * back to it instead of failing the connection.
+ */
 export function createAgentClient(agent: ClaudioAgent): AgentClient {
   const client = new BackendClient(agent.address, agent.apiKey)
   return {
     agent,
     client,
     async connect() {
-      return client.get<AgentStatusResponse>('/status')
+      try {
+        return await client.get<AgentStatusResponse>('/agent/status')
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return client.get<AgentStatusResponse>('/status')
+        }
+        throw err
+      }
     },
     async disconnect() {
       // Plain HTTP: nothing persistent to close; state is tracked by

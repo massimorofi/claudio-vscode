@@ -2,7 +2,7 @@
 // selected agent connected, reconnect on selection change and engine
 // identifier exposure from the agent status response.
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 
 // config/agents imports vscode for settings reading; stub it out.
 vi.mock('vscode', () => ({
@@ -13,6 +13,7 @@ vi.mock('vscode', () => ({
 
 import {
   ConnectionManager,
+  createAgentClient,
   type AgentClient,
   type AgentStatusResponse,
 } from './ConnectionManager'
@@ -213,5 +214,65 @@ describe('ConnectionManager', () => {
     expect(seen).toContain('Local:ADK')
     await manager.update({ agents: [local, staging], selectedAgent: 'Staging' })
     expect(seen).toContain('Staging:ADK')
+  })
+})
+
+describe('createAgentClient', () => {
+  const agent: ClaudioAgent = {
+    name: 'Planner',
+    address: 'http://box:1072',
+    apiKey: 'tok',
+  }
+
+  /** Stub fetch; records the URLs requested, answers per path. */
+  function stubFetch(answer: (url: string) => { status: number; body?: unknown }) {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(String(url))
+      const res = answer(String(url))
+      return {
+        ok: res.status >= 200 && res.status < 300,
+        status: res.status,
+        statusText: '',
+        text: async () => JSON.stringify(res.body ?? {}),
+      } as Response
+    })
+    return urls
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('validates the agent via GET /api/v1/agent/status', async () => {
+    const urls = stubFetch((url) =>
+      url.endsWith('/api/v1/agent/status')
+        ? { status: 200, body: { state: 'running', engine: 'ADK' } }
+        : { status: 404 },
+    )
+    const client = createAgentClient(agent)
+    const status = await client.connect()
+    expect(status.state).toBe('running')
+    expect(urls).toEqual(['http://box:1072/api/v1/agent/status'])
+  })
+
+  it('falls back to /status when an older backend 404s the new route', async () => {
+    const urls = stubFetch((url) =>
+      url.endsWith('/api/v1/status')
+        ? { status: 200, body: { state: 'running' } }
+        : { status: 404, body: { detail: 'Not Found' } },
+    )
+    const client = createAgentClient(agent)
+    const status = await client.connect()
+    expect(status.state).toBe('running')
+    expect(urls).toEqual([
+      'http://box:1072/api/v1/agent/status',
+      'http://box:1072/api/v1/status',
+    ])
+  })
+
+  it('does not fall back on non-404 failures', async () => {
+    const urls = stubFetch(() => ({ status: 401, body: { detail: 'nope' } }))
+    const client = createAgentClient(agent)
+    await expect(client.connect()).rejects.toMatchObject({ status: 401 })
+    expect(urls).toHaveLength(1)
   })
 })

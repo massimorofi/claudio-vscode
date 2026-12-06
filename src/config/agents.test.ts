@@ -6,6 +6,7 @@ import { describe, it, expect, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
+  updates: [] as Array<{ key: string; value: unknown; target: unknown }>,
 }))
 
 vi.mock('vscode', () => ({
@@ -15,8 +16,12 @@ vi.mock('vscode', () => ({
         const full = `${section}.${key}`
         return full in state.settings ? state.settings[full] : def
       },
+      update: async (key: string, value: unknown, target: unknown) => {
+        state.updates.push({ key, value, target })
+      },
     }),
   },
+  ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
 }))
 
 import {
@@ -26,6 +31,7 @@ import {
   migrateLegacyEndpoint,
   parseAgents,
   readAgentsSettings,
+  writeAgentsSettings,
 } from './agents'
 
 describe('parseAgents', () => {
@@ -195,5 +201,35 @@ describe('migrateLegacyEndpoint', () => {
     expect(migrateLegacyEndpoint('', '')[0].address).toBe(
       DEFAULT_AGENT_ADDRESS,
     )
+  })
+})
+
+describe('writeAgentsSettings', () => {
+  it('writes the trimmed list to the workspace setting', async () => {
+    state.updates.length = 0
+    await writeAgentsSettings([
+      { name: ' Local ', address: 'http://h:1//', apiKey: ' k ' },
+      { name: 'Remote', address: 'https://r.example', apiKey: '' },
+    ])
+    expect(state.updates).toEqual([
+      {
+        key: 'agents',
+        value: [
+          { name: 'Local', address: 'http://h:1', apiKey: 'k' },
+          { name: 'Remote', address: 'https://r.example', apiKey: '' },
+        ],
+        target: 2, // ConfigurationTarget.Workspace
+      },
+    ])
+  })
+
+  it('round-trips through readAgentsSettings', async () => {
+    state.updates.length = 0
+    const agents = [
+      { name: 'Local', address: 'http://127.0.0.1:9000', apiKey: 'k1' },
+    ]
+    await writeAgentsSettings(agents)
+    state.settings['claudio.agents'] = state.updates[0].value
+    expect(readAgentsSettings().agents).toEqual(agents)
   })
 })

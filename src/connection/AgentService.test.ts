@@ -97,6 +97,7 @@ const staging: ClaudioAgent = {
 function makeService(engine = 'ADK') {
   const { createClient, created } = fakeFactory(engine)
   const persisted: string[] = []
+  const persistedAgents: ClaudioAgent[][] = []
   const pushed: unknown[] = []
   const refreshed: string[] = []
   const chatController = new ChatController(
@@ -108,6 +109,9 @@ function makeService(engine = 'ADK') {
     createClient,
     persistSelectedAgent: async (name) => {
       persisted.push(name)
+    },
+    persistAgents: async (agents) => {
+      persistedAgents.push(agents)
     },
     onState: (s) => pushed.push(s),
     onActiveAgentChange: () => {
@@ -123,6 +127,7 @@ function makeService(engine = 'ADK') {
     service,
     created,
     persisted,
+    persistedAgents,
     pushed,
     refreshed,
     chatController,
@@ -191,5 +196,82 @@ describe('AgentService', () => {
     const snaps = pushed as Array<{ selectedAgent: string; engine: string | null }>
     expect(snaps.some((s) => s.selectedAgent === 'Local' && s.engine === 'ADK')).toBe(true)
     expect(snaps.some((s) => s.selectedAgent === 'Staging' && s.engine === 'ADK')).toBe(true)
+  })
+})
+
+describe('updateAgents', () => {
+  it('persists the edited list, keeping stored keys for blank fields', async () => {
+    h.settings = { 'claudio.agents': [local, staging] }
+    const { service, persistedAgents } = makeService()
+    await service.sync({ agents: [local, staging], selectedAgent: 'Local' })
+    await service.updateAgents([
+      { name: 'Local', address: 'http://new-box:9000/', apiKey: '', originalName: 'Local' },
+      { name: 'Staging', address: 'https://staging.example', originalName: 'Staging' },
+    ])
+    expect(persistedAgents).toEqual([
+      [
+        { name: 'Local', address: 'http://new-box:9000', apiKey: 'k1' },
+        { name: 'Staging', address: 'https://staging.example', apiKey: 'k2' },
+      ],
+    ])
+  })
+
+  it('uses a newly typed key instead of the stored one', async () => {
+    h.settings = { 'claudio.agents': [local, staging] }
+    const { service, persistedAgents } = makeService()
+    await service.sync({ agents: [local, staging], selectedAgent: 'Local' })
+    await service.updateAgents([
+      { name: 'Local', address: local.address, apiKey: 'rotated', originalName: 'Local' },
+      { name: 'Staging', address: staging.address, originalName: 'Staging' },
+    ])
+    expect(persistedAgents[0][0].apiKey).toBe('rotated')
+  })
+
+  it('reconnects the active agent when its address is edited', async () => {
+    h.settings = { 'claudio.agents': [local, staging] }
+    const { service, created, refreshed } = makeService()
+    await service.sync({ agents: [local, staging], selectedAgent: 'Local' })
+    await service.updateAgents([
+      { name: 'Local', address: 'http://new-box:9000', originalName: 'Local' },
+      { name: 'Staging', address: staging.address, originalName: 'Staging' },
+    ])
+    const newLocal = created.find((c) => c.agent.address === 'http://new-box:9000')!
+    const oldLocal = created.find((c) => c.agent.address === local.address)!
+    expect(newLocal.connectCount).toBe(1)
+    expect(oldLocal.disconnectCount).toBe(1)
+    expect(service.activeClient?.baseUrl).toBe('http://new-box:9000')
+    // The address change rewires the views like a real agent switch.
+    expect(refreshed).toEqual(['Local', 'Local'])
+  })
+
+  it('follows a rename of the selected agent in claudio.selectedAgent', async () => {
+    h.settings = { 'claudio.agents': [local] }
+    const { service, persisted } = makeService()
+    await service.sync({ agents: [local], selectedAgent: 'Local' })
+    await service.updateAgents([
+      { name: 'Laptop', address: local.address, originalName: 'Local' },
+    ])
+    expect(persisted).toEqual(['Laptop'])
+    expect(service.state().selectedAgent).toBe('Laptop')
+  })
+
+  it('rejects invalid edits without persisting anything', async () => {
+    h.settings = { 'claudio.agents': [local] }
+    const { service, persistedAgents } = makeService()
+    await service.sync({ agents: [local], selectedAgent: 'Local' })
+    await expect(service.updateAgents([])).rejects.toThrow(/at least one/i)
+    await expect(
+      service.updateAgents([{ name: 'A', address: 'ftp://x' }]),
+    ).rejects.toThrow(/http/)
+    await expect(
+      service.updateAgents([{ name: '', address: 'http://a' }]),
+    ).rejects.toThrow(/name/i)
+    await expect(
+      service.updateAgents([
+        { name: 'A', address: 'http://a' },
+        { name: 'A', address: 'http://b' },
+      ]),
+    ).rejects.toThrow(/Duplicate/)
+    expect(persistedAgents).toHaveLength(0)
   })
 })

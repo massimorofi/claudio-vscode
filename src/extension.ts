@@ -15,6 +15,7 @@ import { decideApproval, listPendingApprovals } from './chat/approvals'
 import { computeInitState, type InitPayload } from './chat/initState'
 import { StatusBar } from './status/StatusBar'
 import { Bridge } from './bridge/Bridge'
+import type { AgentEdit } from './bridge/protocol'
 import { readSettings, getToken, setToken, onDidChangeToken } from './settings'
 import { LEGACY_AGENT_NAME, readAgentsSettings } from './config/agents'
 import type { AgentsSettings } from './config/agents'
@@ -513,6 +514,12 @@ function registerBridgeHandlers(): void {
   bridge.on('agents.select', async (msg) => {
     const m = msg as { name: string }
     await agents.selectAgent(m.name)
+    return agents.state()
+  })
+
+  bridge.on('agents.update', async (msg) => {
+    const m = msg as { agents: AgentEdit[] }
+    await agents.updateAgents(m.agents)
     return agents.state()
   })
 
